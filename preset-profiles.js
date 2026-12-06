@@ -9,6 +9,7 @@ export const SETTINGS = [
     ['Min P', 'min_p_openai', 'min_p', '#min_p_openai'],
     ['Frequency penalty', 'freq_pen_openai', 'frequency_penalty', '#freq_pen_openai'],
     ['Presence penalty', 'pres_pen_openai', 'presence_penalty', '#pres_pen_openai'],
+    ['Context size', 'openai_max_context', 'openai_max_context', '#openai_max_context'],
     ['Max response tokens', 'openai_max_tokens', 'openai_max_tokens', '#openai_max_tokens'],
     ['Reasoning effort', 'reasoning_effort', 'reasoning_effort', '#openai_reasoning_effort'],
 ];
@@ -30,3 +31,4 @@ export const matches = (live, profile) => {
     return Object.entries(profile.toggles).every(([id, on]) => now.toggles[id] === undefined || now.toggles[id] === on)
         && Object.entries(profile.settings).every(([key, value]) => String(now.settings[key]) === String(value));
 };
+                                                                                                         
