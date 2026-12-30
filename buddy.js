@@ -13,7 +13,7 @@ function settings() {
 }
 const active = (b) => b.presets[b.active] ?? b.presets[0];
 const live = new Map(); // buddy id -> { img, frame, steps, timer }
-let panel, selected;
+let panel, selected, quick = false;
 
 function place(b) {
     const node = live.get(b.id);
@@ -24,6 +24,33 @@ function place(b) {
         left: `${(p.x * room + node.steps * p.walk) % room}px`,
         top: `${p.y * Math.max(1, innerHeight - p.size)}px`,
     });
+}
+
+// Drag a buddy to move it; tap it for the quick menu. The buddy itself is the live preview.
+function interact(img, id) {
+    let start = null;
+    for (const type of ['mousedown', 'touchstart', 'click']) img.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+    img.addEventListener('pointerdown', (e) => {
+        img.setPointerCapture(e.pointerId);
+        start = { x: e.clientX, y: e.clientY, left: img.offsetLeft, top: img.offsetTop, moved: false };
+    });
+    img.addEventListener('pointermove', (e) => {
+        if (!start) return;
+        const dx = e.clientX - start.x, dy = e.clientY - start.y;
+        if (!start.moved && Math.hypot(dx, dy) < 6) return;
+        start.moved = true;
+        const p = active(settings().list.find((b) => b.id === id));
+        p.x = Math.min(1, Math.max(0, (start.left + dx) / Math.max(1, innerWidth - p.size)));
+        p.y = Math.min(1, Math.max(0, (start.top + dy) / Math.max(1, innerHeight - p.size)));
+        live.get(id).steps = 0;
+        sync();
+    });
+    img.addEventListener('pointerup', () => {
+        if (!start) return;
+        if (start.moved) save(); else { selected = id; quick = true; panel.hidden = false; render(); }
+        start = null;
+    });
+    img.addEventListener('pointercancel', () => { start = null; });
 }
 
 function sync() {
@@ -41,9 +68,10 @@ function sync() {
         let node = live.get(b.id);
         if (!node) {
             const img = el('img', { alt: b.name, draggable: false });
-            img.style.cssText = 'position:fixed;z-index:2998;object-fit:contain;pointer-events:none;transition:left .4s';
+            img.style.cssText = 'position:fixed;z-index:2998;object-fit:contain;cursor:pointer;touch-action:none;transition:left .4s';
             document.body.append(img);
             node = { img, frame: 0, steps: 0, timer: 0 };
+            interact(img, b.id);
             live.set(b.id, node);
         }
         const src = active(b).frames[0];
@@ -141,6 +169,18 @@ function render() {
             control('Frame time (ms)', p.speed, set('speed'), 60, 600),
         );
     }
+    if (quick && b) {
+        const p = active(b);
+        const picker = el('select', { className: 'text_pole' }, ...b.presets.map((x, i) => el('option', { value: i, textContent: x.name })));
+        picker.value = b.active;
+        picker.addEventListener('change', () => { b.active = Number(picker.value); update(); });
+        const set = (key) => (v) => { p[key] = v; save(); sync(); };
+        panel.replaceChildren(
+            bar(btn('Play', play), btn('Hide', () => { b.on = false; panel.hidden = true; save(); sync(); }),
+                btn('More', () => { quick = false; render(); }), btn('✕', () => { panel.hidden = true; })),
+            picker, control('Size', p.size, set('size'), 30, 300), control('Opacity', p.opacity, set('opacity'), 10, 100));
+        return;
+    }
     panel.replaceChildren(...nodes);
 }
 
@@ -150,7 +190,7 @@ export function init() {
     panel.style.cssText = 'position:fixed;top:44px;left:8px;right:8px;max-height:55vh;overflow:auto;z-index:3500;padding:10px;border-radius:12px;background:var(--SmartThemeBlurTintColor,#111);color:var(--SmartThemeBodyColor,#eee);border:1px solid var(--SmartThemeBorderColor,#444)';
     for (const type of ['mousedown', 'touchstart', 'click']) panel.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
     document.body.append(panel);
-    document.querySelector('#extensions_settings2')?.append(btn('Chat buddies', () => { panel.hidden = false; render(); }));
+    document.querySelector('#extensions_settings2')?.append(btn('Chat buddies', () => { quick = false; panel.hidden = false; render(); }));
     const { eventSource, eventTypes } = ctx();
     for (const name of ['MESSAGE_SENT', 'MESSAGE_RECEIVED']) eventSource.on(eventTypes[name], play);
     eventSource.on(eventTypes.CHAT_CHANGED, () => { for (const node of live.values()) node.steps = 0; sync(); });
