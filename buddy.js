@@ -4,7 +4,7 @@ import { el, btn, bar, control } from './shared.js';
 const ctx = () => SillyTavern.getContext();
 const save = () => ctx().saveSettingsDebounced();
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const newPreset = (name) => ({ name, frames: [], size: 90, opacity: 100, x: 0.03, y: 0.72, walk: 0, speed: 180 });
+const newPreset = (name) => ({ name, frames: [], size: 90, opacity: 100, x: 0.03, lift: 0, walk: 0, speed: 180 });
 
 function settings() {
     const all = ctx().extensionSettings;
@@ -12,6 +12,8 @@ function settings() {
     return all.qt_buddy;
 }
 const active = (b) => b.presets[b.active] ?? b.presets[0];
+// Top edge of the input bar, which moves with the keyboard.
+const floor = () => document.querySelector('#send_form')?.getBoundingClientRect().top ?? innerHeight;
 const live = new Map(); // buddy id -> { img, frame, steps, timer }
 let panel, selected, quick = false;
 
@@ -22,7 +24,7 @@ function place(b) {
     Object.assign(node.img.style, {
         width: `${p.size}px`, height: `${p.size}px`, opacity: p.opacity / 100,
         left: `${(p.x * room + node.steps * p.walk) % room}px`,
-        top: `${p.y * Math.max(1, innerHeight - p.size)}px`,
+        top: `${Math.max(0, floor() - p.size - (p.lift ?? 0))}px`,
     });
 }
 
@@ -41,13 +43,13 @@ function interact(img, id) {
         start.moved = true;
         const p = active(settings().list.find((b) => b.id === id));
         p.x = Math.min(1, Math.max(0, (start.left + dx) / Math.max(1, innerWidth - p.size)));
-        p.y = Math.min(1, Math.max(0, (start.top + dy) / Math.max(1, innerHeight - p.size)));
+        p.lift = Math.round(floor() - p.size - (start.top + dy));
         live.get(id).steps = 0;
         sync();
     });
     img.addEventListener('pointerup', () => {
         if (!start) return;
-        if (start.moved) save(); else { selected = id; quick = true; panel.hidden = false; render(); }
+        if (start.moved) { save(); render(); } else { selected = id; quick = true; panel.hidden = false; render(); }
         start = null;
     });
     img.addEventListener('pointercancel', () => { start = null; });
@@ -164,7 +166,7 @@ function render() {
             control('Size', p.size, set('size'), 30, 300),
             control('Opacity', p.opacity, set('opacity'), 10, 100),
             control('X', p.x * 100, set('x', 100), 0, 100),
-            control('Y', p.y * 100, set('y', 100), 0, 100),
+            control('Y (above input bar)', p.lift ?? 0, set('lift'), -100, 600),
             control('Walk per message (px)', p.walk, set('walk'), 0, 60),
             control('Frame time (ms)', p.speed, set('speed'), 60, 600),
         );
@@ -178,7 +180,11 @@ function render() {
         panel.replaceChildren(
             bar(btn('Play', play), btn('Hide', () => { b.on = false; panel.hidden = true; save(); sync(); }),
                 btn('More', () => { quick = false; render(); }), btn('✕', () => { panel.hidden = true; })),
-            picker, control('Size', p.size, set('size'), 30, 300), control('Opacity', p.opacity, set('opacity'), 10, 100));
+            picker, control('Size', p.size, set('size'), 30, 300), control('Opacity', p.opacity, set('opacity'), 10, 100),
+            control('X', p.x * 100, (v) => { p.x = v / 100; live.get(b.id) && (live.get(b.id).steps = 0); save(); sync(); }, 0, 100),
+            control('Y (above input bar)', p.lift ?? 0, set('lift'), -100, 600),
+            control('Walk per message', p.walk, set('walk'), 0, 60),
+            control('Frame time (ms)', p.speed, set('speed'), 60, 600));
         return;
     }
     panel.replaceChildren(...nodes);
@@ -191,6 +197,18 @@ export function init() {
     for (const type of ['mousedown', 'touchstart', 'click']) panel.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
     document.body.append(panel);
     document.querySelector('#extensions_settings2')?.append(btn('Chat buddies', () => { quick = false; panel.hidden = false; render(); }));
+    const { eventSource, eventTypes } = ctx();
+    for (const name of ['MESSAGE_SENT', 'MESSAGE_RECEIVED']) eventSource.on(eventTypes[name], play);
+    eventSource.on(eventTypes.CHAT_CHANGED, () => { for (const node of live.values()) node.steps = 0; sync(); });
+    addEventListener('resize', sync);
+    window.visualViewport?.addEventListener('resize', sync);
+    const form = document.querySelector('#send_form');
+    if (form) new ResizeObserver(sync).observe(form);
+    document.addEventListener('focusin', () => setTimeout(sync, 300));
+    document.addEventListener('focusout', () => setTimeout(sync, 300));
+    sync();
+}
+quick = false; panel.hidden = false; render(); }));
     const { eventSource, eventTypes } = ctx();
     for (const name of ['MESSAGE_SENT', 'MESSAGE_RECEIVED']) eventSource.on(eventTypes[name], play);
     eventSource.on(eventTypes.CHAT_CHANGED, () => { for (const node of live.values()) node.steps = 0; sync(); });
