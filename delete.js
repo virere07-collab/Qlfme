@@ -2,7 +2,6 @@ import { busyReason, indexOfElement, snapshot, isSameChat, deleteTail } from './
 import { init as initCopy } from './copy.js';
 import { init as initNewChat } from './newchat.js';
 import { init as initBuddy } from './buddy.js';
-import { init as initShot } from './shot.js';
 
 const KEY = 'quickDelete';
 const DEFAULTS = { enabled: true, deleteAfter: true, showOn: 'both', placement: 'auto' };
@@ -201,7 +200,7 @@ function start() {
     globalThis[INSTANCE] ??= create();
 }
 
-export function init() { start(); initCopy(); initNewChat(); initBuddy(); initShot(); }
+export function init() { start(); initCopy(); initNewChat(); initBuddy(); }
 
 export function stop() {
     globalThis[INSTANCE]?.destroy();
